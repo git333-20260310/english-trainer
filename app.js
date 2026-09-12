@@ -1,4 +1,5 @@
 const SOURCE_URL = "https://git333-20260310.github.io/english-memorizer/app.js";
+const LESSON_011_URL = "https://git333-20260310.github.io/english-memorizer/lesson011.js";
 const STORAGE_KEY = "english-trainer-state-v1";
 
 const state = loadState();
@@ -44,14 +45,52 @@ async function init() {
 }
 
 async function loadRawData() {
-  const source = await fetch(`${SOURCE_URL}?v=${Date.now()}`).then((res) => res.text());
-  const match = source.match(/const\s+DATA\s*=\s*"([^"]+)"/);
-  if (match) return decodeGzipBase64(match[1]);
+  const [source, lesson011Source] = await Promise.all([
+    fetch(`${SOURCE_URL}?v=${Date.now()}`).then((res) => res.text()),
+    fetch(`${LESSON_011_URL}?v=${Date.now()}`).then((res) => res.text()),
+  ]);
 
-  const rawMatch = source.match(/const RAW = String\.raw`([\s\S]*?)`;/);
-  if (rawMatch) return rawMatch[1];
+  const encodedBlocks = [...source.matchAll(/const\s+(?:DATA|ADDITIONAL_DATA)\s*=\s*"([^"]+)"/g)];
+  let raw = "";
 
-  throw new Error("教材データが見つかりません");
+  if (encodedBlocks.length > 0) {
+    const decoded = await Promise.all(encodedBlocks.map((match) => decodeGzipBase64(match[1])));
+    raw = decoded.map((block) => block.trim()).join("\n\n");
+  } else {
+    const rawMatch = source.match(/const RAW = String\.raw`([\s\S]*?)`;/);
+    if (rawMatch) raw = rawMatch[1];
+  }
+
+  if (!raw) throw new Error("教材データが見つかりません");
+
+  const lesson011 = parseLesson011(lesson011Source);
+  if (lesson011.length > 0) {
+    raw += `\n\n011\n${lesson011.map((item) => `${item.katakana} / ${item.meaning}\n${item.english}`).join("\n")}`;
+  }
+
+  return raw;
+}
+
+function parseLesson011(source) {
+  const items = [];
+  const pattern = /\{\s*english:\s*"((?:\\.|[^"])*)"\s*,\s*katakana:\s*"((?:\\.|[^"])*)"\s*,\s*meaning:\s*"((?:\\.|[^"])*)"\s*\}/g;
+  for (const match of source.matchAll(pattern)) {
+    items.push({
+      english: unescapeJsString(match[1]),
+      katakana: unescapeJsString(match[2]),
+      meaning: unescapeJsString(match[3]),
+    });
+  }
+  return items;
+}
+
+function unescapeJsString(value) {
+  return value
+    .replace(/\\n/g, "\n")
+    .replace(/\\r/g, "\r")
+    .replace(/\\t/g, "\t")
+    .replace(/\\"/g, '"')
+    .replace(/\\\\/g, "\\");
 }
 
 async function decodeGzipBase64(data) {
@@ -100,7 +139,7 @@ function parseRaw(raw) {
     }
     const next = lines[i + 1];
     if (!next || /^\d{3}$/.test(next) || /^[①-⑩]/.test(next)) continue;
-    const isVocab = current.id === "005";
+    const isVocab = Number(current.id) >= 5;
     current.items.push({
       id: `${current.id}-${current.items.length}`,
       section: current.id,
