@@ -31,8 +31,7 @@ init();
 
 async function init() {
   try {
-    const raw = await loadRawData();
-    sections = parseRaw(raw);
+    sections = await loadSections();
     activeSection = sections[0]?.id ?? "001";
     bindEvents();
     renderTabs();
@@ -44,7 +43,7 @@ async function init() {
   }
 }
 
-async function loadRawData() {
+async function loadSections() {
   const [source, lesson011Source] = await Promise.all([
     fetch(`${SOURCE_URL}?v=${Date.now()}`).then((res) => res.text()),
     fetch(`${LESSON_011_URL}?v=${Date.now()}`).then((res) => res.text()),
@@ -68,7 +67,22 @@ async function loadRawData() {
     raw += `\n\n011\n${lesson011.map((item) => `${item.katakana} / ${item.meaning}\n${item.english}`).join("\n")}`;
   }
 
-  return raw;
+  const lessons = source.match(/^const CONVERSATION_LESSONS = (\[[\s\S]*?^\]);/m);
+  const result = parseRaw(raw);
+  if (lessons) result.push(...parseConversationLessons(JSON.parse(lessons[1])));
+  return result;
+}
+
+function parseConversationLessons(lessons) {
+  return lessons.map(({ id, label, items }) => ({
+    id,
+    label,
+    items: items.map(([japanese, english], index) => ({
+      id: `${id}-${index}`,
+      japanese,
+      english,
+    })),
+  }));
 }
 
 function parseLesson011(source) {
@@ -177,7 +191,7 @@ function renderTabs() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `tab${section.id === activeSection ? " active" : ""}`;
-    button.textContent = section.id;
+    button.textContent = section.label ?? section.id;
     button.addEventListener("click", () => {
       activeSection = section.id;
       renderTabs();
