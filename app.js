@@ -192,6 +192,7 @@ function renderTabs() {
     button.type = "button";
     button.className = `tab${section.id === activeSection ? " active" : ""}`;
     button.textContent = section.label ?? section.id;
+    if (section.label) button.style.flexShrink = "0";
     button.addEventListener("click", () => {
       activeSection = section.id;
       renderTabs();
